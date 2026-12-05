@@ -2,6 +2,10 @@ import argparse
 import json
 import socket
 
+import paho.mqtt.client as mqtt
+
+MQTT_TOPIC = "planta1/celda1/robots/telemetria"
+
 class DataGatewayBridge:
     def __init__(self, udp_port=3000, tcp_port=5000, num_iter=360, mqtt_port=1883, opcua_port=4840):
         self.host = "127.0.0.1"
@@ -14,12 +18,15 @@ class DataGatewayBridge:
         self.udp_sock = None
         self.tcp_sock = None
         self.tcp_reader = None
+        self.mqtt_client = None
+
 
     #UDP
     def _open_udp(self):
         self.udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.udp_sock.bind((self.host, self.udp_port))
         self.udp_sock.settimeout(1.0)
+
 
     #TCP
     def _connect_tcp(self):
@@ -49,41 +56,82 @@ class DataGatewayBridge:
         self.tcp_reader = None
         self.tcp_sock = None
 
+    #revisar el resultado de TCP y colocarlo en la trama
     def _ask_server_status(self, trama):
+        #si no hay conexion con el TCP, probar otra vez, sino colocar como no evaluado
         if self.tcp_sock is None and not self._connect_tcp():
             return "SIN_EVALUAR"
 
         try:
-            # json.dumps garantiza una sola línea; el \n marca el final de la trama
+            # mandar lo recibido por UDP al TCP para que lo evalue
+            # el \n marca el final de la trama, para asi diferenciar del resto de tramas
             self.tcp_sock.sendall((json.dumps(trama) + "\n").encode("utf-8"))
             #recibe la respuesta del TCP
             linea = self.tcp_reader.readline()
             if not linea:
-                raise ConnectionError("el servidor cerró la conexión")
+                raise ConnectionError("el servidor cerro la conexion")
+            #descodificar lo recibido
             ack = json.loads(linea)
 
         except (OSError, ValueError):
-            print(f"[Bridge] TCP: sin respuesta válida; se cierra la conexión")
+            print(f"[Bridge] TCP: sin respuesta valida; se cierra la conexion")
             self._close_tcp()
             return "SIN_EVALUAR"
 
+        #si ha habido un problema (NACK) indicar como no evaluado
         if ack.get("status") != "ACK":
             print(f"[Bridge] TCP: NACK recibido ({ack.get('reason')})")
             return "SIN_EVALUAR"
 
+        #si ha ido todo bien, colocar el valor de server_status, sino colocar como no evaluado
         return ack.get("server_status", "SIN_EVALUAR")
 
-    # MQTT y OPC UA (pendiente)
-    def _publish_mqtt(self, trama):
-        """④ Publicará la trama (con server_status) en planta1/celda1/robots/telemetria."""
-        pass
 
+    # MQTT
+    def _connect_mqtt(self):
+        #Abre la conexion MQTT con el broker
+        client = mqtt.Client()
+
+        try:
+            client.connect(self.host, self.mqtt_port, 60)
+            client.loop()
+        except OSError:
+            print(f"[Bridge] MQTT: no se pudo conectar al puerto {self.mqtt_port}")
+            return False
+
+        self.mqtt_client = client
+        print(f"[Bridge] MQTT: conectado al broker (puerto {self.mqtt_port})")
+        return True
+
+    def _close_mqtt(self):
+        if self.mqtt_client is not None:
+            try:
+                self.mqtt_client.disconnect()
+            except OSError:
+                pass
+            self.mqtt_client = None
+
+    def _publish_mqtt(self, trama):
+        #Publica la trama (con server_status) en el topic
+        if self.mqtt_client is None and not self._connect_mqtt():
+            return
+
+        info = self.mqtt_client.publish(MQTT_TOPIC, json.dumps(trama))
+        #si el mensaje da error (!= 0) cerrar la conexion
+        if info.rc != 0:
+            print(f"[Bridge] MQTT: no se pudo publicar. Se cierra la conexion")
+            self._close_mqtt()
+
+
+    #OPC UA
     def _write_opcua(self, trama):
         """⑤ Escribirá R1Pos_x, R1Pos_y, Bateria, TempMotor y Estado en Robot1."""
         pass
 
-    # flujo principal
+
+    # flujo principal - despues de iniciar las conexiones
     def _process_datagram(self, datos):
+        # descodificar lo recibido por UDP
         try:
             trama = json.loads(datos.decode("utf-8"))
 
@@ -91,15 +139,17 @@ class DataGatewayBridge:
             print(f"[Bridge] Datagrama descartado")
             return
 
-        #  el servidor TCP decide el estado; el bridge solo lo añade a la trama
+        #  el servidor TCP decide el estado, el bridge solo lo añade a la trama
         trama["server_status"] = self._ask_server_status(trama)
-        print(f"[Bridge] seq={trama.get('seq')} temp_motor={trama.get('temp_motor')} "
-              f"battery={trama.get('battery')} -> {trama['server_status']}")
+        print(f"[Bridge] seq={trama.get('seq')} temp_motor={trama.get('temp_motor')} battery={trama.get('battery')} -> {trama['server_status']}")
 
+        #publicar el resultado en mqtt y opc ua
         self._publish_mqtt(trama)
         self._write_opcua(trama)
 
+    #principio del codigo
     def start_bridge(self):
+        #abrimos las distintas conexiones
         try:
             self._open_udp()
         except OSError:
@@ -108,7 +158,9 @@ class DataGatewayBridge:
 
         print(f"[Bridge] Escuchando UDP en {self.host}:{self.udp_port}")
         self._connect_tcp()
+        self._connect_mqtt()
 
+        #se cuentan los datos recibidos, revisando si supera el limite de iteraciones (o infinito = 0)
         recibidos = 0
         try:
             while self.num_iter == 0 or recibidos < self.num_iter:
@@ -123,6 +175,7 @@ class DataGatewayBridge:
             print("\n[Bridge] Detenido manualmente.")
         finally:
             self._close_tcp()
+            self._close_mqtt()
             self.udp_sock.close()
             print(f"[Bridge] Fin: {recibidos} datagramas recibidos.")
 
