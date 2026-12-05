@@ -26,7 +26,9 @@ class MultithreadedTCPApp:
         self.server_socket = None
         self.process_delay = process_delay
 
+    #codigo principal
     def run_application(self):
+        #definir el objeto
         self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server_socket.bind((self.host, self.port))
@@ -36,6 +38,7 @@ class MultithreadedTCPApp:
 
         print(f"[TCP Server] Escuchando en {self.host}:{self.port}...")
 
+        #establecer la conexion TCP
         try:
             while self.running:
                 try:
@@ -47,6 +50,7 @@ class MultithreadedTCPApp:
 
                 conexion.settimeout(None)
 
+                #crear un hilo para evaluar las tramas mandadas por el bridge
                 hilo_cliente = threading.Thread(target=self.client_handler_thread, args=(conexion, direccion), daemon=True)
                 hilo_cliente.start()
         except KeyboardInterrupt:
@@ -83,18 +87,22 @@ class MultithreadedTCPApp:
 
                         server_status = evaluate_status(trama)
 
+                        #definir el mensaje con la evaluacion obtenida (ACK)
                         respuesta =  {
                             "status" : "ACK",
                             "robot_id" : trama.get("robot_id", "UNKNOWN"),
                             "seq" : trama.get("seq", 0),
                             "server_status" : server_status
                         }
+
+                    #si algo ha ido mal, escribir mensaje NACK
                     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
                         respuesta =  {
                             "status" : "NACK",
                             "reason" : "INVALID_JSON"
                         }
 
+                    #enviar mensaje del resultado de la evaluacion
                     payload_respuesta = (json.dumps(respuesta) + "\n").encode("utf-8")
                     conexion.sendall(payload_respuesta)
                     print(f"[TCP Server] {direccion} -> {respuesta['status']} ({respuesta.get('server_status', respuesta.get('reason'))})")
@@ -109,8 +117,10 @@ class MultithreadedTCPApp:
             conexion.close()
             print(f"[TCP Server] Cliente desconectado: {direccion} ({tramas_atendidas} tramas)")
 
+
+#PRUEBAS
 def _cliente_prueba(client_id, port, num_iter):
-    """Cliente TCP interno usado únicamente por --self-test."""
+    #Cliente TCP interno usado para prubeas de funcionamiento del propio codigo
     muestras = [
         {"battery": 85.0, "temp_motor": 35.0, "status": "MOVING"},
         {"battery": 70.0, "temp_motor": 43.5, "status": "MOVING"},
@@ -141,7 +151,7 @@ def _cliente_prueba(client_id, port, num_iter):
 
 
 def run_self_test(port, num_iter, clients, process_delay):
-    """Arranca el servidor y lanza N clientes concurrentes en paralelo."""
+    #Arranca el servidor y lanza N clientes concurrentes en paralelo
     iter_prueba = num_iter if num_iter > 0 else 3
     app = MultithreadedTCPApp(port=port, num_iter=iter_prueba, process_delay=process_delay)
 
@@ -175,7 +185,7 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=5000, help="Puerto TCP de escucha (por defecto: 5000)")
     parser.add_argument("--num-iter", type=int, default=360, help="Tramas por cliente (0 = sin fin)")
     parser.add_argument("--self-test", action="store_true", help="Lanza clientes internos de prueba")
-    parser.add_argument("--clients", type=int, default=1, help="Número de clientes en --self-test")
+    parser.add_argument("--clients", type=int, default=1, help="NUmero de clientes en --self-test")
     parser.add_argument("--process-delay", type=float, default=0.0,
         help="Retardo simulado por trama en segundos (para comprobar concurrencia)",
     )
