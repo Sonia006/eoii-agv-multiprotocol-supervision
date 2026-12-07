@@ -55,7 +55,7 @@ def run_udp_sensor(port=3000, iterations=360, scada_port=0, period=0.5):
                 trama["pos_x"] = round(trama["pos_x"] + random.uniform(0.1, 0.5), 2)
                 trama["pos_y"] = round(trama["pos_y"] + random.uniform(0.1, 0.3), 2)
                 trama["battery"] = max(0.0, trama["battery"] - 0.5)
-                trama["temp_motor"] += round(random.uniform(-0.5, 0.9), 2)         
+                trama["temp_motor"] = round(random.uniform(25.0, 50.0), 2)         
 
             #enviar
             payload = json.dumps(trama).encode("utf-8")
