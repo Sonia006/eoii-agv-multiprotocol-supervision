@@ -3,8 +3,10 @@ import json
 import socket
 
 import paho.mqtt.client as mqtt
+from asyncua.sync import Client
 
 MQTT_TOPIC = "planta1/celda1/robots/telemetria"
+OPCUA_URI = "urn:freeopcua:python:server"
 
 class DataGatewayBridge:
     def __init__(self, udp_port=3000, tcp_port=5000, num_iter=360, mqtt_port=1883, opcua_port=4840):
@@ -19,6 +21,8 @@ class DataGatewayBridge:
         self.tcp_sock = None
         self.tcp_reader = None
         self.mqtt_client = None
+        self.opcua_client = None
+        self.opcua_nodos = {}
 
 
     #UDP
@@ -124,9 +128,56 @@ class DataGatewayBridge:
 
 
     #OPC UA
+    def _connect_opcua(self):
+        #Abre la conexion con el servidor OPC UA y localiza los nodos de Robot1 (una sola vez)
+        client = Client(f"opc.tcp://{self.host}:{self.opcua_port}/freeopcua/server/")
+
+        try:
+            client.connect()
+            #preguntamos al servidor que indice tiene el namespace, en vez de suponer que vale 2
+            idx = client.get_namespace_index(OPCUA_URI)
+            nodos = {}
+            for nombre in ("R1Pos_x", "R1Pos_y", "Bateria", "TempMotor", "Estado"):
+                nodos[nombre] = client.nodes.objects.get_child([f"{idx}:Robot1", f"{idx}:{nombre}"])
+        except Exception as e:
+            #asyncua lanza varios tipos de error, por eso se captura Exception
+            print(f"[Bridge] OPC UA: no se pudo conectar al puerto {self.opcua_port} ({e})")
+            try:
+                client.disconnect()
+            except Exception:
+                pass
+            return False
+
+        self.opcua_client = client
+        self.opcua_nodos = nodos
+        print(f"[Bridge] OPC UA: conectado al servidor (puerto {self.opcua_port})")
+        return True
+
+    def _close_opcua(self):
+        if self.opcua_client is not None:
+            try:
+                self.opcua_client.disconnect()
+            except Exception:
+                pass
+            self.opcua_client = None
+            self.opcua_nodos = {}
+
     def _write_opcua(self, trama):
-        """⑤ Escribirá R1Pos_x, R1Pos_y, Bateria, TempMotor y Estado en Robot1."""
-        pass
+        """⑤ Escribe R1Pos_x, R1Pos_y, Bateria, TempMotor y Estado en Robot1."""
+        #si no hay conexion con el servidor OPC UA, probar otra vez
+        if self.opcua_client is None and not self._connect_opcua():
+            return
+
+        try:
+            #float() para que el valor sea Double, igual que las variables del servidor
+            self.opcua_nodos["R1Pos_x"].write_value(float(trama["pos_x"]))
+            self.opcua_nodos["R1Pos_y"].write_value(float(trama["pos_y"]))
+            self.opcua_nodos["Bateria"].write_value(float(trama["battery"]))
+            self.opcua_nodos["TempMotor"].write_value(float(trama["temp_motor"]))
+            self.opcua_nodos["Estado"].write_value(trama["server_status"])
+        except Exception as e:
+            print(f"[Bridge] OPC UA: no se pudo escribir ({e}). Se cierra la conexion")
+            self._close_opcua()
 
 
     # flujo principal - despues de iniciar las conexiones
@@ -159,6 +210,7 @@ class DataGatewayBridge:
         print(f"[Bridge] Escuchando UDP en {self.host}:{self.udp_port}")
         self._connect_tcp()
         self._connect_mqtt()
+        self._connect_opcua()
 
         #se cuentan los datos recibidos, revisando si supera el limite de iteraciones (o infinito = 0)
         recibidos = 0
@@ -176,6 +228,7 @@ class DataGatewayBridge:
         finally:
             self._close_tcp()
             self._close_mqtt()
+            self._close_opcua()
             self.udp_sock.close()
             print(f"[Bridge] Fin: {recibidos} datagramas recibidos.")
 
