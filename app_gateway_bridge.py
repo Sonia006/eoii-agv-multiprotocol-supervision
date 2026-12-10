@@ -134,14 +134,13 @@ class DataGatewayBridge:
 
         try:
             client.connect()
-            #preguntamos al servidor que indice tiene el namespace, en vez de suponer que vale 2
+            #preguntamos al servidor que indice tiene el namespace, en vez de suponer
             idx = client.get_namespace_index(OPCUA_URI)
             nodos = {}
             for nombre in ("R1Pos_x", "R1Pos_y", "Bateria", "TempMotor", "Estado"):
                 nodos[nombre] = client.nodes.objects.get_child([f"{idx}:Robot1", f"{idx}:{nombre}"])
-        except Exception as e:
-            #asyncua lanza varios tipos de error, por eso se captura Exception
-            print(f"[Bridge] OPC UA: no se pudo conectar al puerto {self.opcua_port} ({e})")
+        except Exception:
+            print(f"[Bridge] OPC UA: no se pudo conectar al puerto {self.opcua_port}")
             try:
                 client.disconnect()
             except Exception:
@@ -163,7 +162,6 @@ class DataGatewayBridge:
             self.opcua_nodos = {}
 
     def _write_opcua(self, trama):
-        """⑤ Escribe R1Pos_x, R1Pos_y, Bateria, TempMotor y Estado en Robot1."""
         #si no hay conexion con el servidor OPC UA, probar otra vez
         if self.opcua_client is None and not self._connect_opcua():
             return
@@ -175,8 +173,8 @@ class DataGatewayBridge:
             self.opcua_nodos["Bateria"].write_value(float(trama["battery"]))
             self.opcua_nodos["TempMotor"].write_value(float(trama["temp_motor"]))
             self.opcua_nodos["Estado"].write_value(trama["server_status"])
-        except Exception as e:
-            print(f"[Bridge] OPC UA: no se pudo escribir ({e}). Se cierra la conexion")
+        except Exception:
+            print(f"[Bridge] OPC UA: no se pudo escribir. Se cierra la conexion")
             self._close_opcua()
 
 
