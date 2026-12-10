@@ -14,7 +14,7 @@ def run_opcua_server(port=4840, runtime_sec=0):
     idx = server.register_namespace(uri)
     
     #Cargamos los objetos y sus variables
-    print("\nEmpezando a crear los nodos")
+    print("\n[Servidor OPCUA]Empezando a crear los nodos")
 
     PlantaIndustrial = server.nodes.objects.add_object(idx, "PlantaIndustrial")
     Temperatura = PlantaIndustrial.add_variable(idx, "Temperatura", 20.0)
@@ -34,7 +34,7 @@ def run_opcua_server(port=4840, runtime_sec=0):
     TempMotor.set_writable()
     Estado.set_writable()
     
-    print("\nNodos creados")
+    print("\n[Servidor OPCUA]Nodos creados")
 
     # Arrancamos el servidor
     server.start()

@@ -48,7 +48,7 @@ def run_opcua_client(port=4840, num_iter=360):
                 EstadoAlarma = ""
                 if (Estado == "ALARM_HIGH_TEMP") or (Estado == "ALARM_LOW_BATTERY"):
                     EstadoAlarma = " [ALARMA]"
-                print(f"Estado Robot1: Posicion x - {R1Pos_x}, Posicion y - {R1Pos_y}, Bateria {Bateria}, Temperatura del motor - {TempMotor}, Estado {Estado}{EstadoAlarma}")
+                print(f"[Cliente OPCUA]Estado Robot1: Posicion x - {R1Pos_x}, Posicion y - {R1Pos_y}, Bateria {Bateria}, Temperatura del motor - {TempMotor}, Estado {Estado}{EstadoAlarma}")
 
                 # (3) Con Robot1.Estado, si es distinto del leído en el ciclo anterior escribe un aviso de cambio de estado
                 if estado_anterior != Estado:
