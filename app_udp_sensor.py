@@ -42,7 +42,7 @@ def run_udp_sensor(port=3000, iterations=360, scada_port=0, period=0.5):
             #Dependiendo del status
             if trama["status"] == "CHARGING":
                 trama["battery"] = min(100, trama["battery"] + 2.0)
-                trama["temp_motor"] -= 0.3
+                trama["temp_motor"] = round(trama["temp_motor"] - 0.3, 2)
 
             elif trama["status"] != "CHARGING":
                 if trama["seq"] % 25 in (1,2,3):
@@ -65,11 +65,13 @@ def run_udp_sensor(port=3000, iterations=360, scada_port=0, period=0.5):
             if scada_address is not None:
                 udp_socket.sendto(payload, scada_address)
 
-            #siguiente iteracion
-            trama["seq"] += 1
             trama["timestamp"] = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
             print(f"[Sensor UDP] seq={trama['seq']} | {trama['status']} | bat={trama['battery']}% | temp={trama['temp_motor']}°C")
+
+            #siguiente iteracion
+            trama["seq"] += 1
+            
             time.sleep(period)
     
     except KeyboardInterrupt:
